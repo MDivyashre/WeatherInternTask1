@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🌦️ Live Weather Dashboard - Real Time Updates</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+    <button class="auto-refresh" onclick="toggleAutoRefresh()" id="autoRefreshBtn" title="Toggle Auto Refresh">
+        <i class="fas fa-sync-alt" id="refreshIcon"></i>
+    </button>
+
+    <div class="weather-app">
+        <div class="header">
+            <div class="logo">🌦️</div>
+            <h1 class="app-title">Live Weather Dashboard</h1>
+            <p class="app-subtitle">Real-time updates worldwide</p>
+        </div>
+
+        <div class="search-section">
+            <input type="text" class="search-input" id="cityInput" 
+                   placeholder="Enter city (e.g., Salem, Mumbai, Delhi, London)" value="Salem">
+            <button class="search-btn" onclick="fetchWeather()">
+                <i class="fas fa-search"></i>
+            </button>
+        </div>
+
+        <div id="loading" class="loading">
+            <i class="fas fa-spinner"></i>
+            Fetching live weather data...
+        </div>
+
+        <div id="errorMsg" class="error-msg"></div>
+
+        <div id="weatherDisplay" class="weather-display">
+            <div class="current-weather">
+                <div class="location-name" id="locationName">Salem, India</div>
+                <div class="temperature" id="currentTemp">--°C</div>
+                <div class="weather-icon" id="weatherIcon">🌤️</div>
+                <div class="weather-description" id="weatherDesc">Loading...</div>
+            </div>
+
+            <div class="weather-details">
+                <div class="detail-card">
+                    <div class="detail-icon">💨</div>
+                    <div class="detail-value" id="windSpeed">0</div>
+                    <div class="detail-label">Wind Speed</div>
+                </div>
+                <div class="detail-card">
+                    <div class="detail-icon">💧</div>
+                    <div class="detail-value" id="humidity">0</div>
+                    <div class="detail-label">Humidity</div>
+                </div>
+                <div class="detail-card">
+                    <div class="detail-icon">🌡️</div>
+                    <div class="detail-value" id="feelsLike">--°C</div>
+                    <div class="detail-label">Feels Like</div>
+                </div>
+                <div class="detail-card">
+                    <div class="detail-icon">☔</div>
+                    <div class="detail-value" id="precipitation">0</div>
+                    <div class="detail-label">Precipitation</div>
+                </div>
+            </div>
+
+            <div class="last-updated" id="lastUpdated">Never updated</div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let autoRefreshInterval = null;
+        let isAutoRefreshing = false;
+
+        // Weather code to icon and description mapping
+        const weatherData = {
+            icons: {
+                0: '☀️', 1: '🌤️', 2: '⛅', 3: '☁️',
+                45: '🌫️', 48: '🌫️', 51: '🌦️', 53: '🌦️', 55: '🌦️',
+                61: '🌧️', 63: '🌧️', 65: '🌧️', 71: '🌨️', 73: '🌨️', 75: '🌨️',
+                80: '🌦️', 81: '🌦️', 82: '🌦️', 95: '⛈️', 96: '⛈️', 99: '⛈️'
+            },
+            descriptions: {
+                0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+                45: 'Fog', 48: 'Rime fog', 51: 'Light drizzle', 53: 'Moderate drizzle', 55: 'Dense drizzle',
+                61: 'Slight rain', 63: 'Moderate rain', 65: 'Heavy rain',
+                71: 'Slight snow', 73: 'Moderate snow', 75: 'Heavy snow',
+                80: 'Slight rain showers', 81: 'Moderate rain showers', 82: 'Heavy rain showers',
+                95: 'Thunderstorm', 96: 'Thunderstorm with hail', 99: 'Heavy thunderstorm'
+            }
+        };
+
+        // Main weather fetch function
+        async function fetchWeather(city = 'Salem') {
+            const loadingEl = document.getElementById('loading');
+            const errorEl = document.getElementById('errorMsg');
+            const weatherEl = document.getElementById('weatherDisplay');
+
+            // Show loading, hide error and weather
+            loadingEl.style.display = 'block';
+            errorEl.style.display = 'none';
+            weatherEl.style.display = 'none';
+
+            try {
+                // Step 1: Get city coordinates
+                const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
+                const geoResponse = await fetch(geoUrl);
+                const geoData = await geoResponse.json();
+
+                if (!geoData.results || geoData.results.length === 0) {
+                    throw new Error('City not found! Please check the spelling and try again.');
+                }
+
+                const { latitude, longitude, name, country } = geoData.results[0];
+                const locationName = `${name}${country ? ', ' + country : ''}`;
+
+                // Step 2: Get real-time weather data
+                const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,pressure_msl&timezone=auto`;
+                
+                const weatherResponse = await fetch(weatherUrl);
+                const weatherData = await weatherResponse.json();
+
+                // Display weather
+                displayWeather(weatherData.current, locationName);
+
+            } catch (error) {
+                document.getElementById('errorMsg').textContent = error.message;
+                errorEl.style.display = 'block';
+            } finally {
+                loadingEl.style.display = 'none';
+            }
+        }
+
+        // Display weather data in UI
+        function displayWeather(current, location) {
+            const temp = Math.round(current.temperature_2m);
+            const code = current.weather_code;
+            const icon = weatherData.icons[code] || '🌤️';
+            const desc = weatherData.descriptions[code] || 'Weather conditions';
+
+            // Update all elements
+            document.getElementById('locationName').textContent = location;
+            document.getElementById('currentTemp').textContent = `${temp}°C`;
+            document.getElementById('weatherIcon').textContent = icon;
+            document.getElementById('weatherDesc').textContent = desc;
+            document.getElementById('windSpeed').textContent = `${current.wind_speed_10m.toFixed(1)} m/s`;
+            document.getElementById('humidity').textContent = `${current.relative_humidity_2m}%`;
+            document.getElementById('feelsLike').textContent = `${Math.round(current.apparent_temperature)}°C`;
+            document.getElementById('precipitation').textContent = `${current.precipitation} mm`;
+            document.getElementById('lastUpdated').textContent = `Last updated: ${new Date().toLocaleTimeString('en-IN', { 
+                hour: '2-digit', 
+                minute: '2-digit',
+                second: '2-digit'
+            })}`;
+
+            // Show weather display
+            document.getElementById('weatherDisplay').style.display = 'block';
+        }
+
+        // Toggle auto-refresh
+        function toggleAutoRefresh() {
+            const btn = document.getElementById('autoRefreshBtn');
+            const icon = document.getElementById('refreshIcon');
+            
+            if (isAutoRefreshing) {
+                clearInterval(autoRefreshInterval);
+                isAutoRefreshing = false;
+                icon.style.animation = 'none';
+                btn.title = 'Enable Auto Refresh';
+            } else {
+                const city = document.getElementById('cityInput').value.trim() || 'Salem';
+                autoRefreshInterval = setInterval(() => fetchWeather(city), 300000); // 5 minutes
+                isAutoRefreshing = true;
+                icon.style.animation = 'spin 2s linear infinite';
+                btn.title = 'Disable Auto Refresh';
+            }
+        }
+
+        // Event listeners
+        document.getElementById('cityInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                fetchWeather(this.value.trim());
+            }
+        });
+
+        document.getElementById('search-btn')?.addEventListener('click', () => {
+            fetchWeather(document.getElementById('cityInput').value.trim());
+        });
+
+        // Initialize app on load
+        window.addEventListener('load', function() {
+            fetchWeather('Salem'); // Load Salem weather by default
+        });
+
+        // Handle Enter key on search button click
+        document.querySelector('.search-btn').addEventListener('click', function() {
+            fetchWeather(document.getElementById('cityInput').value.trim());
+        });
+    </script>
+</body>
+</html>
